@@ -153,10 +153,20 @@ No recommended backend was available.
 
 ## Docker Compose
 
-The Compose file defines one service:
+The Compose file defines two services:
+
+- `init-permissions`: prepares the host bind-mounted runtime folders and makes them writable by the container user
+- `llmstudio`: runs H2O LLM Studio with GPU access
 
 ```yaml
 services:
+  init-permissions:
+    user: "0:0"
+    command:
+      - |
+        mkdir -p /mount/data/dbs /mount/data/user /mount/output/download
+        chmod -R a+rwX /mount/data /mount/output /mount/huggingface /mount/.triton
+
   llmstudio:
     image: h2o-llmstudio-cu128:latest
     build:
@@ -167,6 +177,9 @@ services:
     gpus: all
     ipc: host
     shm_size: "16gb"
+    depends_on:
+      init-permissions:
+        condition: service_completed_successfully
 ```
 
 The service bind-mounts the repository into `/mount`:
@@ -207,10 +220,12 @@ This keeps datasets, model caches, experiment outputs, database files, and token
 
 ## First-Run Directory Setup
 
-If you are starting from an empty clone, create the expected local folders:
+If you are starting from an empty clone, Docker Compose will create and fix the runtime folders through the `init-permissions` service.
+
+You can also create them manually:
 
 ```bash
-mkdir -p data/dbs output/download output/user huggingface .triton/cache config/python_keyring
+mkdir -p data/dbs data/user output/download output/user huggingface .triton/cache config/python_keyring
 ```
 
 Create the keyring config:
@@ -222,16 +237,19 @@ default-keyring=keyrings.alt.file.PlaintextKeyring
 EOF
 ```
 
-If the container cannot save settings, loosen permissions on the runtime folders:
+If the container cannot save settings, import datasets, or create experiments, loosen permissions on the runtime folders:
 
 ```bash
-chmod -R a+rwX data/dbs output huggingface .triton config/python_keyring
+chmod -R a+rwX data output huggingface .triton config/python_keyring
 ```
 
-The common symptom is:
+Common symptoms include:
 
 ```text
 PermissionError: [Errno 13] Permission denied: '/mount/data/dbs/anon.yaml'
+PermissionError: [Errno 13] Permission denied: '/mount/data/user/tmp'
+PermissionError: [Errno 13] Permission denied: '/mount/data/user/<uploaded-file>'
+PermissionError: [Errno 13] Permission denied: '/mount/data/user/<dataset>/__meta_info__*.csv'
 ```
 
 ## Build and Run
@@ -372,21 +390,31 @@ Cause: PyTorch can see the GPU, but does not have compatible compiled CUDA kerne
 
 Fix: use the CUDA 12.8 PyTorch build in this repository.
 
-### UI crashes when saving settings
+### UI crashes when saving settings, importing datasets, or creating experiments
 
 Symptom:
 
 ```text
 PermissionError: [Errno 13] Permission denied: '/mount/data/dbs/anon.yaml'
+PermissionError: [Errno 13] Permission denied: '/mount/data/user/tmp'
+PermissionError: [Errno 13] Permission denied: '/mount/data/user/5G_SecOps_Data_100K.parquet'
+PermissionError: [Errno 13] Permission denied: '/mount/data/user/oasst/__meta_info__train_full.pq.csv'
 ```
 
-Cause: the container user cannot write to the host bind-mounted settings directory.
+Cause: the container user cannot write to one or more host bind-mounted runtime directories.
 
-Fix:
+Normally, the `init-permissions` service fixes this before `llmstudio` starts. If you copied files into `data/` after startup or restored files from another machine, rerun:
 
 ```bash
-mkdir -p data/dbs output/download output/user huggingface .triton/cache config/python_keyring
-chmod -R a+rwX data/dbs output huggingface .triton config/python_keyring
+docker compose up init-permissions
+docker compose restart llmstudio
+```
+
+Manual host-side fix:
+
+```bash
+mkdir -p data/dbs data/user output/download output/user huggingface .triton/cache config/python_keyring
+chmod -R a+rwX data output huggingface .triton config/python_keyring
 ```
 
 ### Docker cannot see the GPU

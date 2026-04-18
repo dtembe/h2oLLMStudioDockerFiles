@@ -1,12 +1,49 @@
 name: h2o-llmstudio
 
 services:
+  init-permissions:
+    container_name: h2o-llmstudio-init-permissions
+    image: h2o-llmstudio-cu128:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.llmstudio-cu128
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-lc"]
+    command:
+      - |
+        set -eu
+        mkdir -p \
+          /mount/data/dbs \
+          /mount/data/user \
+          /mount/output/download \
+          /mount/output/user \
+          /mount/huggingface \
+          /mount/.triton/cache \
+          /home/llmstudio/.config/python_keyring
+        chmod -R a+rwX \
+          /mount/data \
+          /mount/output \
+          /mount/huggingface \
+          /mount/.triton \
+          /home/llmstudio/.config/python_keyring
+    volumes:
+      - type: bind
+        source: .
+        target: /mount
+      - type: bind
+        source: ./config/python_keyring
+        target: /home/llmstudio/.config/python_keyring
+    restart: "no"
+
   llmstudio:
     container_name: h2o-llmstudio
     image: h2o-llmstudio-cu128:latest
     build:
       context: .
       dockerfile: Dockerfile.llmstudio-cu128
+    depends_on:
+      init-permissions:
+        condition: service_completed_successfully
 
     # H2O Wave listens on 10101. Binding to 0.0.0.0 makes it reachable from
     # other machines that can reach this host, subject to firewall rules.

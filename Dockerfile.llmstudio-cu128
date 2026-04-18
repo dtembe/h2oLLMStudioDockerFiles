@@ -1,0 +1,22 @@
+FROM h2oairelease/h2oai-llmstudio-app:latest
+
+USER root
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3-pip python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN /workspace/.venv/bin/python -m ensurepip --upgrade || true
+RUN /workspace/.venv/bin/python -m pip install --upgrade pip
+
+RUN /workspace/.venv/bin/python -m pip install --force-reinstall --no-cache-dir \
+    torch torchvision torchaudio \
+    --index-url https://download.pytorch.org/whl/cu128
+
+RUN /workspace/.venv/bin/python -m pip install --no-cache-dir keyrings.alt && \
+    mkdir -p /home/llmstudio/.config/python_keyring && \
+    printf '[backend]\ndefault-keyring=keyrings.alt.file.PlaintextKeyring\n' \
+        > /home/llmstudio/.config/python_keyring/keyringrc.cfg && \
+    chown -R llmstudio:llmstudio /home/llmstudio/.config
+
+USER llmstudio

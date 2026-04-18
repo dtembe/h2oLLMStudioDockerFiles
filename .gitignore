@@ -1,0 +1,24 @@
+# Local H2O LLM Studio runtime state
+data/
+output/
+huggingface/
+.triton/
+
+# Python keyring runtime files may contain plaintext tokens.
+config/python_keyring/*
+!config/python_keyring/keyringrc.cfg
+
+# Local editor/OS files
+.codex
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local environment/secrets
+.env
+.env.*
+
+# Temporary files
+*.tmp
+*.log

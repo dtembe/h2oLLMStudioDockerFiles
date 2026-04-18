@@ -1,0 +1,73 @@
+name: h2o-llmstudio
+
+services:
+  llmstudio:
+    container_name: h2o-llmstudio
+    image: h2o-llmstudio-cu128:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.llmstudio-cu128
+
+    # H2O Wave listens on 10101. Binding to 0.0.0.0 makes it reachable from
+    # other machines that can reach this host, subject to firewall rules.
+    ports:
+      - "0.0.0.0:10101:10101"
+
+    # Keep the container in the foreground and restart it after host reboots or
+    # daemon restarts unless you stopped it manually.
+    restart: unless-stopped
+
+    # Fine-tuning workloads need shared memory for DataLoader workers, NCCL, and
+    # PyTorch multiprocessing. ipc: host mirrors the common docker run setting.
+    ipc: host
+    shm_size: "16gb"
+
+    # Docker Compose GPU request. This is the current portable Compose syntax
+    # for exposing all NVIDIA GPUs to the service.
+    gpus: all
+
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+
+      # Make the app use the bind-mounted workspace for datasets, outputs,
+      # Hugging Face cache, and Triton cache so they persist on the host.
+      H2O_LLM_STUDIO_WORKDIR: /mount
+      HF_HOME: /mount/huggingface
+      TRITON_CACHE_DIR: /mount/.triton/cache
+
+      # H2O Wave / app defaults used by the official image.
+      H2O_WAVE_APP_ADDRESS: http://127.0.0.1:8756
+      H2O_WAVE_MAX_REQUEST_SIZE: 25MB
+      H2O_WAVE_NO_LOG: "true"
+      H2O_WAVE_PRIVATE_DIR: /download/@/mount/output/download
+
+      # Reduces telemetry/noise from dependency services.
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
+
+    volumes:
+      # Persist all H2O LLM Studio state locally:
+      # - /mount/data: datasets, app DB, user settings
+      # - /mount/output: experiments, logs, checkpoints, downloadable artifacts
+      # - /mount/huggingface: model/tokenizer/cache files
+      # - /mount/.triton: compiled Triton kernels
+      - type: bind
+        source: .
+        target: /mount
+
+      # Persist Python keyring files used by the UI for saved secrets/tokens.
+      - type: bind
+        source: ./config/python_keyring
+        target: /home/llmstudio/.config/python_keyring
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/workspace/.venv/bin/python - <<'PY'\nimport urllib.request\nurllib.request.urlopen('http://127.0.0.1:10101/', timeout=5).read(1)\nPY",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
